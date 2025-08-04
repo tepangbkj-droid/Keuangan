@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laporan Arus Kas Bersama (Hanya Lihat)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+        .container {
+            max-width: 1024px;
+            margin: auto;
+            padding: 1rem;
+        }
+        .header {
+            background-color: #fff;
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .card {
+            background-color: #fff;
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .input-field {
+            width: 100%;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            border: 1px solid #d1d5db;
+            transition: border-color 0.2s;
+        }
+        .input-field:focus {
+            outline: none;
+            border-color: #10b981;
+            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+        }
+        .table-header { background-color: #f9fafb; }
+        .table-row-income { background-color: #d1fae5; }
+        .table-row-expense { background-color: #fee2e2; }
+        .message-box {
+            position: fixed;
+            bottom: 1.25rem;
+            right: 1.25rem;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .message-toast {
+            padding: 1rem;
+            border-radius: 0.5rem;
+            color: white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            opacity: 0;
+            transform: translateX(100%);
+            animation: slideIn 0.5s forwards;
+        }
+        @keyframes slideIn {
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+    </style>
+</head>
+<body class="p-2 sm:p-6">
+    <div class="container">
+        <!-- Header Section -->
+        <header class="header mb-6 text-center">
+            <h1 class="text-3xl font-bold text-gray-800">Laporan Arus Kas Bersama</h1>
+            <p class="text-gray-600 mt-2">Lihat laporan pemasukan dan pengeluaran bersama.</p>
+            <p class="text-xs text-gray-400 mt-2 break-all">ID Laporan Bersama: <span id="user-id">Memuat...</span></p>
+        </header>
+
+        <!-- Main Content Grid -->
+        <div class="grid grid-cols-1">
+            <!-- Summary and Transaction List Section -->
+            <section class="space-y-6">
+                <!-- Monthly Summary -->
+                <div class="card">
+                    <h2 class="text-xl font-semibold mb-4">Ringkasan Bulanan</h2>
+                    <div class="mb-4 flex gap-2 items-center">
+                        <label for="month-filter" class="text-sm font-medium text-gray-700 self-center">Filter Bulan:</label>
+                        <input type="month" id="month-filter" class="input-field w-auto">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-center">
+                        <div class="card p-4 bg-gray-50">
+                            <h3 class="text-sm font-medium text-gray-500 mb-1">Saldo Awal</h3>
+                            <div class="text-xl font-bold text-gray-700"><span id="starting-balance">Rp 0</span></div>
+                        </div>
+                        <div class="card p-4 bg-white"><h3 class="text-sm font-medium text-gray-500 mb-1">Total Pemasukan</h3><div class="text-xl font-bold text-green-600"><span id="total-income">Rp 0</span></div></div>
+                        <div class="card p-4 bg-white"><h3 class="text-sm font-medium text-gray-500 mb-1">Total Pengeluaran</h3><div class="text-xl font-bold text-red-600"><span id="total-expense">Rp 0</span></div></div>
+                        <div class="card p-4 bg-gray-50"><h3 class="text-sm font-medium text-gray-500 mb-1">Saldo Akhir</h3><div class="text-xl font-bold text-blue-600"><span id="final-balance">Rp 0</span></div></div>
+                    </div>
+                    <h3 class="text-lg font-semibold mt-6 mb-2">Ringkasan Kategori</h3>
+                    <div id="category-summary" class="space-y-2 text-sm"></div>
+                </div>
+
+                <!-- Transaction List Table -->
+                <div class="card p-0 overflow-hidden">
+                    <h2 class="text-xl font-semibold p-4 border-b">Daftar Transaksi</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left table-auto">
+                            <thead><tr class="table-header text-sm text-gray-500 uppercase tracking-wider"><th class="p-4">Tanggal</th><th class="p-4">Keterangan</th><th class="p-4">Kategori</th><th class="p-4 text-right">Nominal (Rp)</th></tr></thead>
+                            <tbody id="transaction-list"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- Message Box for notifications -->
+    <div id="message-box" class="message-box"></div>
+
+    <script type="module">
+        // Import Firebase modules
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, collection, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- DOM Element References ---
+            const userIdEl = document.getElementById('user-id');
+            const transactionList = document.getElementById('transaction-list');
+            const totalIncomeEl = document.getElementById('total-income');
+            const totalExpenseEl = document.getElementById('total-expense');
+            const finalBalanceEl = document.getElementById('final-balance');
+            const startingBalanceEl = document.getElementById('starting-balance');
+            const monthFilter = document.getElementById('month-filter');
+            const categorySummaryEl = document.getElementById('category-summary');
+            const messageBox = document.getElementById('message-box');
+
+            // --- App State ---
+            let db, auth, userId, transactions = [], currentStartingBalance = 0;
+            let unsubscribeBalance, unsubscribeTransactions;
+
+            // --- Canvas/Environment Integration ---
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'shared-cash-flow-anonymous';
+            const firebaseConfig = typeof __firebase_config !== 'undefined' 
+                ? JSON.parse(__firebase_config)
+                : { apiKey: "AIzaSyCQsm-S_MtdfffH4xh9uBJLztui35ToilY", authDomain: "aruskaspribadi.firebaseapp.com", projectId: "aruskaspribadi" };
+
+            // --- UI Control Functions ---
+            const showMessage = (text, type = 'error', duration = 3000) => {
+                const toast = document.createElement('div');
+                toast.textContent = text;
+                const bgColor = type === 'error' ? 'bg-red-500' : 'bg-green-500';
+                toast.className = `message-toast ${bgColor}`;
+                messageBox.appendChild(toast);
+                setTimeout(() => {
+                    toast.remove();
+                }, duration);
+            };
+
+            // --- Core App Logic ---
+            const formatCurrency = (amount) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
+
+            const renderUI = () => {
+                if (!userId) return;
+
+                transactionList.innerHTML = '';
+                const [filterYear, filterMonth] = monthFilter.value.split('-');
+                
+                const filteredTransactions = transactions.filter(trans => {
+                    const transDate = new Date(trans.date + 'T00:00:00'); // Ensure date is parsed correctly
+                    return transDate.getUTCFullYear() == filterYear && (transDate.getUTCMonth() + 1) == filterMonth;
+                });
+
+                let totalIncome = 0, totalExpense = 0;
+                const categoryTotals = {};
+
+                const sortedTransactions = filteredTransactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                if(sortedTransactions.length === 0) {
+                    transactionList.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-gray-500">Tidak ada transaksi untuk bulan ini.</td></tr>`;
+                } else {
+                    sortedTransactions.forEach(trans => {
+                        const row = document.createElement('tr');
+                        row.className = `border-t ${trans.type === 'income' ? 'table-row-income' : 'table-row-expense'}`;
+                        row.innerHTML = `
+                            <td class="p-4 text-sm font-medium">${trans.date}</td>
+                            <td class="p-4 text-sm">${trans.description}</td>
+                            <td class="p-4 text-sm">${trans.category}</td>
+                            <td class="p-4 text-sm font-semibold text-right ${trans.type === 'income' ? 'text-green-600' : 'text-red-600'}">${formatCurrency(trans.amount)}</td>
+                        `;
+                        transactionList.appendChild(row);
+
+                        if (trans.type === 'income') totalIncome += trans.amount;
+                        else totalExpense += trans.amount;
+
+                        if (!categoryTotals[trans.category]) categoryTotals[trans.category] = { income: 0, expense: 0 };
+                        categoryTotals[trans.category][trans.type] += trans.amount;
+                    });
+                }
+
+                const finalBalance = currentStartingBalance + totalIncome - totalExpense;
+                startingBalanceEl.textContent = formatCurrency(currentStartingBalance);
+                totalIncomeEl.textContent = formatCurrency(totalIncome);
+                totalExpenseEl.textContent = formatCurrency(totalExpense);
+                finalBalanceEl.textContent = formatCurrency(finalBalance);
+                finalBalanceEl.style.color = finalBalance >= 0 ? '#16a34a' : '#dc2626';
+
+                renderCategorySummary(categoryTotals);
+            };
+
+            const renderCategorySummary = (categoryTotals) => {
+                categorySummaryEl.innerHTML = '';
+                const sortedCategories = Object.keys(categoryTotals).sort();
+                if (sortedCategories.length === 0) {
+                    categorySummaryEl.innerHTML = `<p class="text-gray-500">Tidak ada data kategori untuk ditampilkan.</p>`;
+                    return;
+                }
+                sortedCategories.forEach(category => {
+                    const { income, expense } = categoryTotals[category];
+                    const categoryDiv = document.createElement('div');
+                    categoryDiv.className = 'flex justify-between items-center p-2 rounded-md even:bg-gray-50';
+                    let summaryText = `<span class="font-medium">${category}</span><div class="flex gap-2">`;
+                    if (income > 0) summaryText += `<span class="text-green-600 font-semibold">${formatCurrency(income)}</span>`;
+                    if (expense > 0) summaryText += `<span class="text-red-600 font-semibold">${formatCurrency(expense)}</span>`;
+                    summaryText += `</div>`;
+                    categoryDiv.innerHTML = summaryText;
+                    categorySummaryEl.appendChild(categoryDiv);
+                });
+            };
+
+            // --- Firestore Handlers ---
+            const setupFirestoreListeners = () => {
+                if (!auth.currentUser) return;
+                
+                // Stop any previous listeners
+                if (unsubscribeTransactions) unsubscribeTransactions();
+                if (unsubscribeBalance) unsubscribeBalance();
+
+                // Listen for all transactions
+                const transQuery = query(collection(db, 'artifacts', appId, 'public', 'data', 'transactions'));
+                unsubscribeTransactions = onSnapshot(transQuery, (snapshot) => {
+                    transactions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    renderUI();
+                }, (error) => {
+                    console.error("Error listening to transactions: ", error);
+                    showMessage("Gagal memuat data transaksi.", "error");
+                });
+
+                // Listen for the current month's starting balance
+                const balanceDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'balances', monthFilter.value);
+                unsubscribeBalance = onSnapshot(balanceDocRef, (doc) => {
+                    currentStartingBalance = doc.exists() ? doc.data().balance : 0;
+                    renderUI();
+                }, (error) => {
+                    console.error("Error listening to balance: ", error);
+                    showMessage("Gagal memuat saldo awal.", "error");
+                });
+            };
+
+            // --- Initialization ---
+            const initialize = async () => {
+                // Set default date values
+                const today = new Date();
+                monthFilter.value = today.toISOString().slice(0, 7);
+
+                try {
+                    // Initialize Firebase
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+
+                    monthFilter.addEventListener('change', setupFirestoreListeners);
+
+                    // Handle authentication
+                    onAuthStateChanged(auth, (user) => {
+                        if (user) {
+                            userId = user.uid;
+                            userIdEl.textContent = appId;
+                            setupFirestoreListeners();
+                        } else {
+                            userId = null;
+                             userIdEl.textContent = 'Menghubungkan...';
+                        }
+                    });
+
+                    // Attempt to sign in
+                    try {
+                        const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                        if (token) {
+                            await signInWithCustomToken(auth, token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (authError) {
+                         console.error("Authentication failed: ", authError);
+                         userIdEl.textContent = 'Gagal terhubung.';
+                         showMessage('Gagal mengautentikasi.');
+                    }
+
+                } catch (error) {
+                    console.error("Initialization failed: ", error);
+                    userIdEl.textContent = 'Inisialisasi Gagal.';
+                    showMessage('Gagal menginisialisasi aplikasi.');
+                }
+            };
+
+            initialize();
+        });
+    </script>
+</body>
+</html>
